@@ -62,7 +62,22 @@ const noEnglish = () => canSay && speechSynthesis.getVoices().length > 0 && !voi
 // 클로드 미리보기에서는 제공되는 영어 음성을, 설치한 앱에서는 폰의 미국 영어 음성을 쓴다
 let tts = null, ttsOff = false;
 try { window.claude?.use?.('tts').then(x => { tts = x; }).catch(() => { }); } catch { }
+// 기본 단어·숙어는 앱에 넣은 미국 발음 파일로 들려준다. 직접 넣은 단어만 아래의 기기 음성을 쓴다
+const files = new Set([...WORDS.flat(), ...IDIOMS].map(x => x.w.toLowerCase())), player = new Audio();
+player.preload = 'auto';
+const audioUrl = t => 'audio/' + t.toLowerCase().replace(/ /g, '-') + '.mp3';
+const warm = keys => keys.forEach(k => { const x = map.get(k); if (x && files.has(x.w.toLowerCase())) fetch(audioUrl(x.w)).catch(() => { }); });   // 인터넷이 끊겨도 나오게 미리 받는다
 const say = (t, slow) => {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { }
+  if (!files.has(t.toLowerCase())) return sayVoice(t, slow);
+  const w = $('#vw'); if (w) w.textContent = '';
+  sayNo++; if (canSay && speechSynthesis.speaking) speechSynthesis.cancel();
+  const no = sayNo, url = audioUrl(t);
+  if (player.getAttribute('src') !== url) player.src = url; else player.currentTime = 0;
+  player.preservesPitch = true; player.defaultPlaybackRate = player.playbackRate = slow ? .7 : 1;
+  player.play().catch(e => { if (no === sayNo && e.name !== 'AbortError') sayVoice(t, slow); });
+};
+const sayVoice = (t, slow) => {
   if (ttsOff) return;
   if (!tts) return sayDevice(t, slow);
   tts.speak(t.replace(/~/g, ''), { language: 'en-US', rate: slow ? .7 : 1 }).catch(e => {
@@ -102,6 +117,7 @@ const voiceOpts = () => { const l = voices(), c = l.find(x => x.voiceURI === st.
 const start = (n, review) => {
   st.ses = { d: today(), news: pickNew(n), rev: review ? dueList().slice(0, REVIEW_MAX) : [], step: 'learn', at: 0, q: [], first: {}, extra: doneToday() };
   if (!st.ses.news.length) quizStart();
+  warm([...st.ses.news, ...st.ses.rev]);
   save();
 };
 let slot = 'ses', done = '', missed = [];   // slot: 지금 화면에 띄운 학습. 셋 다 따로 저장되어 언제 나가도 하던 곳에서 이어진다
@@ -252,7 +268,7 @@ function study() {
     const k = s.news[s.at], x = map.get(k);
     view(top(s.at / s.news.length * 100) + `<p><b>${s.at + 1} / ${s.news.length}</b> ${x.i ? '숙어' : '단어'}</p>
     <div class="ring"><div class="face"><span class="hole"></span><p class="big">${esc(x.w)}</p>
-    ${canSay && x.en ? sayBtns : ''}
+    ${x.en ? sayBtns : ''}
     ${open ? `<p class="mean">${esc(x.m)}</p>${x.p ? `<p><b>${esc(x.p)}</b><br><span class="dim">${esc(x.k)}</span></p>` : ''}${pic(k)}` : '<p class="dim">뜻을 먼저 떠올려 보세요.</p>'}</div><span class="loop"></span></div>
     ${open ? `<label class="sm">나만의 연상 적기<input id="memo" value="${esc(st.memo[k] || '')}" placeholder="웃기거나 이상할수록 잘 기억나요" autocomplete="off" maxlength="80"></label><button class="go" data-a="next">${s.at + 1 < s.news.length ? '다음 단어' : '시험 보기'}</button>` : '<button class="go" data-a="flip">뜻 보기</button>'}
     <div class="row sp">${s.at ? '<button class="txt" data-a="prev">이전 단어</button>' : '<span></span>'}${s.drill ? '' : '<button class="txt" data-a="known">이미 아는 단어예요</button>'}</div>`);
@@ -269,7 +285,7 @@ function study() {
   const same = [...map].filter(([a, y]) => a !== k && !!y.i === !!x.i && y.en === x.en && y.m !== x.m && !y.m.split(', ').some(z => x.m.split(', ').includes(z)));
   const near = same.filter(([, y]) => (y.deck || y.l) === (x.deck || x.l)), base = near.length > 2 ? near : same;
   const ms = [...new Set(mix(base).map(([, y]) => y.m))].slice(0, 3);
-  view(top(p) + `<div style="text-align:center;padding:24px 0;display:grid;gap:12px;justify-items:center"><p class="big">${esc(x.w)}</p>${canSay && x.en ? sayBtns : ''}<p class="dim">알맞은 뜻을 고르세요.</p></div>
+  view(top(p) + `<div style="text-align:center;padding:24px 0;display:grid;gap:12px;justify-items:center"><p class="big">${esc(x.w)}</p>${x.en ? sayBtns : ''}<p class="dim">알맞은 뜻을 고르세요.</p></div>
   <div class="opts">${mix([x.m, ...ms]).map(m => `<button class="opt" data-a="ans" data-m="${esc(m)}">${esc(m)}</button>`).join('')}</div><div id="fb" role="status" class="opts"></div>`);
 }
 const mark = ok => {                          // 처음 답만 점수에 들어가고, 틀리면 맞힐 때까지 다시 나온다
@@ -307,7 +323,7 @@ function talk() {
   <div class="ring"><div class="face"><span class="hole"></span><p class="big" style="font-size:32px">${esc(x.m)}</p>
   ${end || tkState === 'check' ? `<p class="big">${esc(x.w)}</p>${x.p ? `<p class="dim">${esc(x.p)}</p>` : ''}` : `<p class="dim">${x.i ? '숙어' : esc(x.w[0]) + '로 시작하는 단어'}</p>`}
   <p role="status" class="${tkState === 'bad' ? 'red' : ''}">${esc(tkMsg)}</p></div><span class="loop"></span></div>
-  ${end ? `${tkState === 'bad' && canSay ? '<button data-a="sayT">미국 발음 듣고 따라 말하기</button><p id="vw" role="status" class="sm red"></p>' : ''}<button class="go" data-a="tkNext">계속</button>`
+  ${end ? `${tkState === 'bad' ? '<button data-a="sayT">미국 발음 듣고 따라 말하기</button><p id="vw" role="status" class="sm red"></p>' : ''}<button class="go" data-a="tkNext">계속</button>`
     : tkState === 'check' ? '<button class="go" data-a="self" data-v="1">맞게 말했어요</button><button data-a="self" data-v="0">틀렸어요</button>'
     : ears ? `<button class="go" data-a="mic" ${tkState === 'on' ? 'disabled' : ''}>${tkState === 'on' ? '듣고 있어요' : '누르고 말하기'}</button><button class="txt" data-a="idk">모르겠어요</button>`
     : '<p>이 화면에서는 음성 인식을 쓸 수 없어요. 소리 내어 말한 다음 정답을 확인하세요.</p><button class="go" data-a="check">말했어요, 정답 보기</button>'}`);
@@ -366,7 +382,7 @@ function logs() {
   view(`<h1>기록</h1>
   <div class="panel"><h2>날짜별 결과</h2>${days.length ? `<ul>${days.slice(0, 30).map(d => { const l = st.log[d], p = l ? Math.round(l.r / Math.max(l.t, 1) * 100) : 100; return `<li><span><b>${+d.slice(5, 7)}월 ${+d.slice(8)}일</b><br><span class="dim">${l ? `새로 ${l.n}개, 복습 ${l.v}개` : '새 단어 학습은 안 함'}${st.talk[d] ? `<br>말하기 ${st.talk[d].t}개 중 ${st.talk[d].r}개${st.talk[d].self ? ' (스스로 채점)' : ''}` : ''}${st.exlog[d] ? `<br>시험 문제 ${st.exlog[d].t}개 중 ${st.exlog[d].r}개` : ''}${st.wk[d] ? `<br>주간 총정리 ${st.wk[d].t}개 중 ${st.wk[d].r}개` : ''}</span></span><b class="${p < 80 ? 'red' : ''}">${l ? p + '%' : ''}</b></li>`; }).join('')}</ul>${Object.keys(st.log).length ? '<button data-a="share">최근 결과 보내기</button>' : ''}<p id="note" role="status" class="sm">${esc(note)}</p>` : '<p>오늘 단어를 끝내면 첫 기록이 생겨요.</p>'}</div>
   ${miss.length ? `<div class="panel"><h2>자주 틀리는 단어</h2><ul>${miss.map(k => `<li><span><b>${esc(map.get(k).w)}</b><br>${esc(map.get(k).m)}</span><span class="red">${st.prog[k].miss}번</span></li>`).join('')}</ul></div>` : ''}
-  <div class="panel"><h2>설정</h2><b>하루에 새로 외울 개수</b><div class="pick"><button data-a="num" data-d="-1" aria-label="한 개 줄이기" ${st.daily <= MIN ? 'disabled' : ''}>−</button><b class="big">${st.daily}개</b><button data-a="num" data-d="1" aria-label="한 개 늘리기" ${st.daily >= MAX ? 'disabled' : ''}>+</button></div>${seg('daily', [5, 10, 15, 20, 30].map(n => [n, n + '개']))}<b>시작 단계</b>${seg('level', LEVELS.map((t, i) => [i, t]))}<b>영어로 써 보는 시험</b>${seg('spell', [[true, '하기'], [false, '안 하기']])}${canSay ? `<label>영어 발음 음성<select id="voice">${voiceOpts()}</select></label><button data-a="tryVoice">들어 보기</button><p id="vw" role="status" class="sm red"></p>` : ''}<label>주간 총정리 요일<select id="wd">${DAYS.map((d, i) => `<option value="${i}" ${i === st.wday ? 'selected' : ''}>${d}요일</option>`).join('')}</select></label><label>말하기 복습 시간<input id="tm" type="time" value="${esc(st.time)}"></label><p class="sm">이 시간이 되면 첫 화면에 말하기 복습이 크게 나와요. 앱을 닫아 두어도 알림을 받으려면 <a id="al" href="${esc(alarmUrl())}" target="_blank" rel="noopener" style="color:inherit;font-weight:700">구글 캘린더에 매일 알림 넣기</a>를 누르거나 폰 알람을 맞추세요.</p><p class="sm dim">바꾼 설정은 다음 학습부터 적용돼요.</p></div>
+  <div class="panel"><h2>설정</h2><b>하루에 새로 외울 개수</b><div class="pick"><button data-a="num" data-d="-1" aria-label="한 개 줄이기" ${st.daily <= MIN ? 'disabled' : ''}>−</button><b class="big">${st.daily}개</b><button data-a="num" data-d="1" aria-label="한 개 늘리기" ${st.daily >= MAX ? 'disabled' : ''}>+</button></div>${seg('daily', [5, 10, 15, 20, 30].map(n => [n, n + '개']))}<b>시작 단계</b>${seg('level', LEVELS.map((t, i) => [i, t]))}<b>영어로 써 보는 시험</b>${seg('spell', [[true, '하기'], [false, '안 하기']])}${canSay ? `<label>직접 넣은 단어를 읽는 음성<select id="voice">${voiceOpts()}</select></label><button data-a="tryVoice">들어 보기</button><p id="vw" role="status" class="sm red"></p>` : ''}<label>주간 총정리 요일<select id="wd">${DAYS.map((d, i) => `<option value="${i}" ${i === st.wday ? 'selected' : ''}>${d}요일</option>`).join('')}</select></label><label>말하기 복습 시간<input id="tm" type="time" value="${esc(st.time)}"></label><p class="sm">이 시간이 되면 첫 화면에 말하기 복습이 크게 나와요. 앱을 닫아 두어도 알림을 받으려면 <a id="al" href="${esc(alarmUrl())}" target="_blank" rel="noopener" style="color:inherit;font-weight:700">구글 캘린더에 매일 알림 넣기</a>를 누르거나 폰 알람을 맞추세요.</p><p class="sm dim">바꾼 설정은 다음 학습부터 적용돼요.</p></div>
   <div class="panel"><h2>기록 옮기기</h2><p>폰을 바꿀 때 기록을 복사해 두고, 새 폰에서 붙여 넣으세요.</p><button data-a="copy">기록 복사하기</button><label>복사한 기록<textarea id="imp" style="min-height:80px"></textarea></label><button data-a="load">이 기록으로 바꾸기</button><p id="mv" role="status"></p></div>`);
 }
 
@@ -393,7 +409,9 @@ const act = {
     if (st.tk) { st.tk.q = st.tk.q.filter(k => map.has(k) && st.prog[k]); go('talk'); if (!st.tk.q.length || st.tk.q[0] in st.tk.first) act.tkNext(); return; }
     const q = talkable(); st.tk = { q, total: q.length, first: {} }; tkState = 'ask'; tkMsg = ''; tries = 0; save(); go('talk'); },
   mic() {
-    hush(); if (canSay) { sayNo++; speechSynthesis.cancel(); } tts?.stop().catch(() => { });
+    hush(); sayNo++; player.pause(); if (canSay) speechSynthesis.cancel();
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { }
+    tts?.stop().catch(() => { });
     const x = map.get(st.tk.q[0]); let got = false;
     try { rec = new Rec(); } catch { ears = false; return draw(); }
     rec.lang = 'en-US'; rec.maxAlternatives = 5; rec.interimResults = false;
@@ -432,7 +450,7 @@ const act = {
   wkMiss() { drill(missed.filter(k => map.has(k))); missed = []; slot = 'ds'; go('study'); },
   say(b, slow) { const s = st[slot], k = s.step === 'learn' ? s.news[s.at] : lock ? sayKey : s.q[0][0]; say(map.get(k).w, slow); },
   slow() { act.say(0, true); },
-  tryVoice() { say('I look forward to the trip.'); },
+  tryVoice() { sayVoice('I look forward to the trip.'); },
   flip() { open = true; draw(); const x = map.get(st[slot].news[st[slot].at]); if (x.en) say(x.w); },
   next() { const s = st[slot]; open = false; if (++s.at >= s.news.length) quizStart(); save(); draw(); scrollTo(0, 0); },
   prev() { st[slot].at--; open = false; save(); draw(); },
