@@ -6,7 +6,7 @@ const today = () => ymd(new Date());
 const plus = (s, n) => { const [y, m, d] = s.split('-').map(Number); return ymd(new Date(y, m - 1, d + n)); };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const GAP = [1, 1, 3, 7, 14, 30, 60];      // 상자 번호별 다음 복습까지의 날수
-const KNOWN = 4, REVIEW_MAX = 20, IDIOM_DAY = 2;
+const KNOWN = 4, REVIEW_MAX = 20, MIN = 5, MAX = 50;
 const LEVELS = ['중학 기초', '고1 기본', '모의고사'];
 
 // st: 저장되는 모든 것
@@ -35,7 +35,7 @@ const pool = () => {                        // 책 단어 → 고른 단계 → 
 };
 const pickNew = n => {
   const p = pool(), out = p.book.slice(0, n);
-  const left = n - out.length, ni = Math.min(p.i.length, left >= 5 ? IDIOM_DAY : 0);
+  const left = n - out.length, ni = Math.min(p.i.length, Math.round(left / 6));
   out.push(...p.w.slice(0, left - ni), ...p.i.slice(0, ni));
   if (out.length < n) out.push(...[...p.w, ...p.i].filter(k => !out.includes(k)).slice(0, n - out.length));
   return out;
@@ -217,7 +217,7 @@ function home() {
   const face = l && !live()
     ? `<p class="big">오늘 끝!</p><p class="mean">첫 시험 정답률 ${Math.round(l.r / Math.max(l.t, 1) * 100)}%</p><p class="dim">새로 ${l.n}개, 복습 ${l.v}개를 해냈어요.</p>
        <button class="go" data-a="share">결과 보내기</button><button class="txt" data-a="more">5개 더 외우기</button>`
-    : `<p class="mean">${live() && st.ses.d < today() ? '이어서 외울 것' : '오늘 새로 외울 것'}</p><p class="num">${news.length}</p>
+    : `<p class="mean">${live() && st.ses.d < today() ? '이어서 외울 것' : '오늘 새로 외울 것'}</p>${live() ? `<p class="num">${news.length}</p>` : `<div class="pick"><button data-a="num" data-d="-1" aria-label="한 개 줄이기" ${st.daily <= MIN ? 'disabled' : ''}>−</button><p class="num" aria-live="polite">${news.length}</p><button data-a="num" data-d="1" aria-label="한 개 늘리기" ${st.daily >= MAX ? 'disabled' : ''}>+</button></div>`}
        <div class="steps"><div><b>${news.length - idi}</b>단어</div><div><b>${idi}</b>숙어</div><div><b>${due}</b>복습</div></div>
        <button class="go" data-a="start" ${news.length + due ? '' : 'disabled'}>${live() ? '이어서 하기' : '시작하기'}</button>${live() ? `<p class="sm dim">${st.ses.d < today() ? '지난번에 하던 학습이에요. ' : ''}${where(st.ses)}</p>` : ''}`;
   view(`<div class="row sp"><h1>${n ? n + '일째 이어 가는 중' : '오늘부터 1일'}</h1></div>${setupPanel()}
@@ -350,7 +350,7 @@ function logs() {
   view(`<h1>기록</h1>
   <div class="panel"><h2>날짜별 결과</h2>${days.length ? `<ul>${days.slice(0, 30).map(d => { const l = st.log[d], p = l ? Math.round(l.r / Math.max(l.t, 1) * 100) : 100; return `<li><span><b>${+d.slice(5, 7)}월 ${+d.slice(8)}일</b><br><span class="dim">${l ? `새로 ${l.n}개, 복습 ${l.v}개` : '새 단어 학습은 안 함'}${st.talk[d] ? `<br>말하기 ${st.talk[d].t}개 중 ${st.talk[d].r}개${st.talk[d].self ? ' (스스로 채점)' : ''}` : ''}${st.exlog[d] ? `<br>시험 문제 ${st.exlog[d].t}개 중 ${st.exlog[d].r}개` : ''}${st.wk[d] ? `<br>주간 총정리 ${st.wk[d].t}개 중 ${st.wk[d].r}개` : ''}</span></span><b class="${p < 80 ? 'red' : ''}">${l ? p + '%' : ''}</b></li>`; }).join('')}</ul>${Object.keys(st.log).length ? '<button data-a="share">최근 결과 보내기</button>' : ''}<p id="note" role="status" class="sm">${esc(note)}</p>` : '<p>오늘 단어를 끝내면 첫 기록이 생겨요.</p>'}</div>
   ${miss.length ? `<div class="panel"><h2>자주 틀리는 단어</h2><ul>${miss.map(k => `<li><span><b>${esc(map.get(k).w)}</b><br>${esc(map.get(k).m)}</span><span class="red">${st.prog[k].miss}번</span></li>`).join('')}</ul></div>` : ''}
-  <div class="panel"><h2>설정</h2><b>하루에 새로 외울 개수</b>${seg('daily', [[10, '10개'], [12, '12개'], [15, '15개']])}<b>시작 단계</b>${seg('level', LEVELS.map((t, i) => [i, t]))}<b>영어로 써 보는 시험</b>${seg('spell', [[true, '하기'], [false, '안 하기']])}${canSay ? `<label>영어 발음 음성<select id="voice">${voiceOpts()}</select></label><button data-a="tryVoice">들어 보기</button><p id="vw" role="status" class="sm red"></p>` : ''}<label>주간 총정리 요일<select id="wd">${DAYS.map((d, i) => `<option value="${i}" ${i === st.wday ? 'selected' : ''}>${d}요일</option>`).join('')}</select></label><label>말하기 복습 시간<input id="tm" type="time" value="${esc(st.time)}"></label><p class="sm">이 시간이 되면 첫 화면에 말하기 복습이 크게 나와요. 앱을 닫아 두어도 알림을 받으려면 <a id="al" href="${esc(alarmUrl())}" target="_blank" rel="noopener" style="color:inherit;font-weight:700">구글 캘린더에 매일 알림 넣기</a>를 누르거나 폰 알람을 맞추세요.</p><p class="sm dim">바꾼 설정은 다음 학습부터 적용돼요.</p></div>
+  <div class="panel"><h2>설정</h2><b>하루에 새로 외울 개수</b><div class="pick"><button data-a="num" data-d="-1" aria-label="한 개 줄이기" ${st.daily <= MIN ? 'disabled' : ''}>−</button><b class="big">${st.daily}개</b><button data-a="num" data-d="1" aria-label="한 개 늘리기" ${st.daily >= MAX ? 'disabled' : ''}>+</button></div>${seg('daily', [5, 10, 15, 20, 30].map(n => [n, n + '개']))}<b>시작 단계</b>${seg('level', LEVELS.map((t, i) => [i, t]))}<b>영어로 써 보는 시험</b>${seg('spell', [[true, '하기'], [false, '안 하기']])}${canSay ? `<label>영어 발음 음성<select id="voice">${voiceOpts()}</select></label><button data-a="tryVoice">들어 보기</button><p id="vw" role="status" class="sm red"></p>` : ''}<label>주간 총정리 요일<select id="wd">${DAYS.map((d, i) => `<option value="${i}" ${i === st.wday ? 'selected' : ''}>${d}요일</option>`).join('')}</select></label><label>말하기 복습 시간<input id="tm" type="time" value="${esc(st.time)}"></label><p class="sm">이 시간이 되면 첫 화면에 말하기 복습이 크게 나와요. 앱을 닫아 두어도 알림을 받으려면 <a id="al" href="${esc(alarmUrl())}" target="_blank" rel="noopener" style="color:inherit;font-weight:700">구글 캘린더에 매일 알림 넣기</a>를 누르거나 폰 알람을 맞추세요.</p><p class="sm dim">바꾼 설정은 다음 학습부터 적용돼요.</p></div>
   <div class="panel"><h2>기록 옮기기</h2><p>폰을 바꿀 때 기록을 복사해 두고, 새 폰에서 붙여 넣으세요.</p><button data-a="copy">기록 복사하기</button><label>복사한 기록<textarea id="imp" style="min-height:80px"></textarea></label><button data-a="load">이 기록으로 바꾸기</button><p id="mv" role="status"></p></div>`);
 }
 
@@ -442,6 +442,7 @@ const act = {
     if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     copy(t, $('#note'), '결과를 복사했어요. 카톡에 붙여 넣어 보내세요.');
   },
+  num(b) { st.daily = Math.min(MAX, Math.max(MIN, st.daily + +b.dataset.d)); save(); const y = scrollY; draw(); scrollTo(0, y); $(`[data-a=num][data-d="${b.dataset.d}"]`)?.focus({ preventScroll: true }); },
   set(b) { const k = b.dataset.k, v = b.dataset.v; st[k] = k === 'spell' ? v === 'true' : +v; save(); const y = scrollY; draw(); scrollTo(0, y); },
   new() { if (!st.draft || st.draft.id) st.draft = { id: '', name: '', text: '' }; go('add'); },
   edit(b) { const d = st.decks.find(x => x.id === b.dataset.id); st.draft = { id: d.id, name: d.name, text: d.words.map(x => x.w + ' = ' + x.m).join('\n') }; go('add'); },
