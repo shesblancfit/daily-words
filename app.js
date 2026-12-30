@@ -70,15 +70,31 @@ const say = (t, slow) => {
     else if (['unavailable', 'upstream_error', 'rate_limited'].includes(e.code)) sayDevice(t, slow);
   });
 };
+let utter = null, sayNo = 0;
 const sayDevice = (t, slow) => {
   const w = $('#vw'); if (!canSay) return;
   if (noEnglish()) { if (w) w.textContent = '이 기기에 영어 음성이 없어요. 기기 설정의 텍스트 음성 변환(TTS)에서 영어(미국) 음성을 받아 주세요.'; return; }
-  try {
-    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/~/g, '')), l = voices(), v = l.find(x => x.voiceURI === st.voice) || l[0];
-    u.lang = v ? v.lang.replace('_', '-') : 'en-US'; if (v) u.voice = v; u.rate = slow ? .6 : .95; speechSynthesis.speak(u);
-  } catch { }
+  if (w) w.textContent = '';
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { }   // 아이폰 무음 모드에서도 나게 요청
+  const l = voices(), v = l.find(x => x.voiceURI === st.voice) || l[0], no = ++sayNo;
+  // 아이폰은 cancel() 직후의 speak()를 건너뛸 때가 있어, 말하는 중일 때만 멈추고 잠깐 쉰다
+  const go = useVoice => {
+    if (no !== sayNo) return;
+    let on = false;
+    utter = new SpeechSynthesisUtterance(t.replace(/~/g, ''));   // 전역에 잡아 두지 않으면 말하기 전에 사라질 수 있다
+    utter.lang = useVoice && v ? v.lang.replace('_', '-') : 'en-US'; if (useVoice && v) utter.voice = v;
+    utter.rate = slow ? .6 : .95; utter.volume = 1; utter.onstart = utter.onend = () => { on = true; };
+    speechSynthesis.resume(); speechSynthesis.speak(utter);
+    setTimeout(() => {
+      if (on || no !== sayNo) return;
+      if (useVoice && v) { speechSynthesis.cancel(); setTimeout(() => go(false), 80); }
+      else if ($('#vw')) $('#vw').textContent = '소리를 내지 못했어요. 아래 "소리가 안 나요"를 눌러 확인해 주세요.';
+    }, 1800);
+  };
+  try { if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => go(true), 80); } else go(true); } catch { }
 };
-const sayBtns = '<div class="row" style="justify-content:center"><button data-a="say">미국 발음 듣기</button><button data-a="slow">천천히</button></div><p id="vw" role="status" class="sm red"></p>';
+const HELP = '<details class="sm"><summary>소리가 안 나요</summary><p>1. 아이폰 옆의 무음 스위치(또는 제어 센터의 무음 모드)를 끄세요.<br>2. 발음을 들으면서 음량 올리기 버튼을 눌러 보세요.<br>3. 이어폰이나 블루투스에 연결되어 있는지 보세요.<br>4. 그래도 안 나면 앱을 완전히 닫았다가 다시 여세요.</p></details>';
+const sayBtns = '<div class="row" style="justify-content:center"><button data-a="say">미국 발음 듣기</button><button data-a="slow">천천히</button></div><p id="vw" role="status" class="sm red"></p>' + HELP;
 if (canSay) { speechSynthesis.getVoices(); speechSynthesis.addEventListener?.('voiceschanged', () => { const e = $('#voice'); if (e) e.innerHTML = voiceOpts(); }); }
 const voiceOpts = () => { const l = voices(), c = l.find(x => x.voiceURI === st.voice) || l[0]; return l.length ? l.map(v => `<option value="${esc(v.voiceURI)}" ${v === c ? 'selected' : ''}>${esc(v.name)} (${lang(v) === 'en-us' ? '미국' : esc(v.lang)})</option>`).join('') : '<option value="">폰 기본 영어 음성</option>'; };
 
@@ -377,7 +393,7 @@ const act = {
     if (st.tk) { st.tk.q = st.tk.q.filter(k => map.has(k) && st.prog[k]); go('talk'); if (!st.tk.q.length || st.tk.q[0] in st.tk.first) act.tkNext(); return; }
     const q = talkable(); st.tk = { q, total: q.length, first: {} }; tkState = 'ask'; tkMsg = ''; tries = 0; save(); go('talk'); },
   mic() {
-    hush(); if (canSay) speechSynthesis.cancel(); tts?.stop().catch(() => { });
+    hush(); if (canSay) { sayNo++; speechSynthesis.cancel(); } tts?.stop().catch(() => { });
     const x = map.get(st.tk.q[0]); let got = false;
     try { rec = new Rec(); } catch { ears = false; return draw(); }
     rec.lang = 'en-US'; rec.maxAlternatives = 5; rec.interimResults = false;
